@@ -8,6 +8,8 @@ The yard is the picture. It is bright, daylit and full of moving shapes, so the 
 
 The one playful piece is the wordmark: the four letters of "Flop" have lost their footing while "yard" stands straight.
 
+The yard itself is a Three.js scene in `src/render.ts`: instanced rounded boxes and cylinders with patterns drawn in the shader, one sun with one shadow map, flat blots for paint and one batch of particles. Its colours are in `src/maps.ts` and `src/dummy.ts`.
+
 Words are plain and short. A label says what a control does, a task names its goal and its hint names the tool.
 
 ## Colors
@@ -50,7 +52,7 @@ One family, from the system: `"Avenir Next", Avenir, "Segoe UI Variable Display"
 | Token | Size | Used for |
 | --- | --- | --- |
 | `--size-small` | 0.8125rem | Hints, stats, tool names |
-| `--size-body` | 0.9375rem | Text and ordinary buttons |
+| `--size-body` | 0.9375rem | Text, ordinary buttons, the toast on upright phones |
 | `--size-strong` | 1.125rem | Task, main button, toast, totals |
 | `--size-title` | 1.5rem | Dialog titles |
 | `--size-mark` | 3rem | Wordmark |
@@ -65,12 +67,15 @@ The start panel is at most 440px wide, dialogs 460px. In play the corners have f
 
 | Window | What changes |
 | --- | --- |
-| Under 560px wide | Start panel sits at the bottom. Tool names are hidden visually but kept for screen readers. Stats are narrower and drop the health bar. The toast moves below the stats |
+| Under 560px wide | Start panel sits at the bottom. Tool names are hidden visually but kept for screen readers, their numbers stay. Stats are narrower and drop the health bar. The toast fills the strip between the stats and the crosshair, 16px from both sides |
+| Under 560px wide and up to 600px high | FPS and dummy count leave the stats, and the toast ends 12px above the crosshair |
 | 560 to 759px wide | Start panel stays at the bottom. Tool names show |
 | From 760px wide | Start panel stands at the left, centred in height, with 24px padding |
-| Up to 480px high and at least 560px wide | A phone on its side. Start panel has two columns, tools are compact, stats sit beside the corner buttons |
+| Up to 480px high and at least 560px wide | A phone on its side. Start panel has two columns, tools are compact, stats are 124px wide beside the corner buttons. The toast sits between the stick and the action buttons, 72px from the bottom |
 
-Touch controls show when the main pointer is coarse or when the first touch arrives. The `is-touch` class on the page switches them on.
+The compact tool bar is 330px wide at most and never wider than the window less 12px on each side. Its tools share the width and shrink evenly, to 44px at 320px. On a phone held sideways it also stays between the stick and the action buttons.
+
+Touch controls show when the main pointer is coarse or when the first touch arrives, and then stay. The `is-touch` class on the page switches them on. The mouse keeps working next to them.
 
 The level list grows to 36% of the window height, at least 150px, and then scrolls, so Start stays in view with any number of levels.
 
@@ -91,12 +96,12 @@ Flat. Depth comes from surface steps: page, panel, control, hover. Nothing has a
 | Component | Class | Notes |
 | --- | --- | --- |
 | Panel | `.panel` | Start screen and both dialogs |
-| Button | `.button` | 48px high, 1px edge. `.primary` is 54px, yellow, one per view |
+| Button | `.button` | 48px high, 1px edge. `.primary` is 54px, yellow, one per view. Switched off, or with `aria-disabled` while a level loads, it takes the control surface with secondary text and does not react to hover. The loading button says "Loading level…" |
 | Level row | `.level` | A real radio button in a label. The chosen row has a yellow edge and shows its note |
 | Chip | `.chip` | Base for everything over the yard |
 | Task card | `.card` | Counter, time, task, hint, time bar. `.low` turns time coral, `.done` and `.missed` add a ring |
 | Stats | `.stats` | Term and value pairs |
-| Tool | `.slot` in `.hotbar` | `aria-pressed` marks the one in hand with a yellow edge |
+| Tool | `.slot` in `.hotbar` | `aria-pressed` marks the one in hand with a yellow edge. The number 1 to 6 is always at the top left. Ammunition is at the top right, or at the bottom right when compact |
 | Corner button | `.icon` | 44px square, always with an `aria-label` |
 | Touch controls | `.stick`, `.pad` | Action buttons at least 48px high. `.fire` is the large yellow one |
 | Dialog | `dialog.panel` | `#menu` and `#end`, native modal dialogs. Focus starts on the main button |
@@ -108,7 +113,7 @@ Flat. Depth comes from surface steps: page, panel, control, hover. Nothing has a
 
 States: focus is a 3px outline in `--focus`, 2px away. Hover steps the surface up and applies only where hover exists. Pressing scales a control to 0.96.
 
-Motion: 120ms for controls, 150ms for the toast, 160ms for the hitmarker and the hurt flash, all `ease-out`. These transitions exist only without a reduced motion setting. With it, camera shake, head bob and the slow orbit of the start screen are also off.
+Motion: 120ms for controls, 150ms for the toast, 160ms for the hitmarker and the hurt flash, all `ease-out`. These transitions exist only without a reduced motion setting. With it, camera shake and head bob are also off, and the yard behind the start screen is one still picture.
 
 ## Do's and Don'ts
 
@@ -116,9 +121,9 @@ Do:
 
 - Give each view one yellow button.
 - Put anything over the yard on `--surface-hud`.
-- Name the tool in every task hint, and say "press" for keys and "tap" for touch.
+- Name the tool in every task hint, and say "press" for keys and "tap" for touch. The number in a hint is the number on the tool.
 - Keep touch targets at 44px or more. Rows on a phone held sideways are the one exception, at 36px, full width.
-- Check changes at 360 by 640, 740 by 360 and 1280 by 800.
+- Check changes at 320 by 640, 360 by 640, 740 by 360 and 1280 by 800, with a toast showing.
 
 Don't:
 
@@ -134,4 +139,4 @@ Don't:
 2. Start with one `.button.primary`. Put other actions in `.actions`, which goes from one column to two by itself.
 3. Set gaps with `--s3` or `--s4` and colours with roles. Reuse `.field`, `.check`, `.totals` or `.quiet` for the content.
 4. Open and close it from `src/main.ts`, move focus to the main button when it opens and let Escape close it.
-5. Run `npm run build`, then check the three sizes above and the Tab order.
+5. Run `npm run build`, then check the sizes above and the Tab order.

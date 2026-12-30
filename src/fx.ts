@@ -6,7 +6,7 @@ import type { World } from './physics.ts';
 /** 0 off (foam shreds), 1 low, 2 full. */
 export type Gore = 0 | 1 | 2;
 const RED = [0.42, 0.012, 0.025] as const;
-// px py pz vx vy vz life span size grow r g b a kind gravity wet
+// px py pz vx vy vz life span size grow r g b a kind gravity wet (1 red drop that splats, -1 red mist, 0 anything else)
 const N = 17;
 
 export class Effects {
@@ -24,6 +24,14 @@ export class Effects {
     this.parts = new Float32Array(this.max * PART); this.decals = new Float32Array(this.maxDecals * DECAL);
   }
   clear(): void { this.p.fill(0); this.partCount = 0; this.clearPaint(); }
+  /** Off means foam only, from the next frame on: red that is still in the air goes too. */
+  setGore(g: Gore): void {
+    this.gore = g;
+    if (g > 0) return;
+    this.clearPaint();
+    for (let i = 0; i < this.p.length; i += N) if (this.p[i + 16] !== 0) this.p[i + 6] = 0;
+    this.update(0);
+  }
   clearPaint(): void { this.decalCount = 0; this.nextDecal = 0; this.pools = []; }
 
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, span: number, size: number, grow: number,
@@ -45,7 +53,7 @@ export class Effects {
       const s = rand(1.5, 5.5);
       this.emit(x, y, z, dx * s + rand(-1.3, 1.3), dy * s + rand(-0.4, 2), dz * s + rand(-1.3, 1.3), 1.6, rand(0.012, 0.036), 0, [0.72, 0.05, 0.08], 1, 0, 13, 1);
     }
-    if (full && amount > 12) for (let i = 0; i < 2; i++) this.emit(x, y, z, dx + rand(-0.5, 0.5), dy, dz + rand(-0.5, 0.5), 0.35, 0.1, 0.9, [0.6, 0.05, 0.08], 0.45, 1, 2);
+    if (full && amount > 12) for (let i = 0; i < 2; i++) this.emit(x, y, z, dx + rand(-0.5, 0.5), dy, dz + rand(-0.5, 0.5), 0.35, 0.1, 0.9, [0.6, 0.05, 0.08], 0.45, 1, 2, -1);
   }
   sparks(x: number, y: number, z: number, nx: number, ny: number, nz: number, n = 6): void {
     for (let i = 0; i < n; i++) this.emit(x, y, z, nx * 3 + rand(-2.5, 2.5), ny * 3 + rand(-1, 3), nz * 3 + rand(-2.5, 2.5), rand(0.12, 0.3), 0.022, 0, [1, 0.8, 0.4], 1, 2, 9);

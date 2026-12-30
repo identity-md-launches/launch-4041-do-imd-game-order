@@ -103,7 +103,7 @@ export function checkLevel(level) {
   for (let i = 0; i < level.tasks.length; i++) {
     const o = level.tasks[i], w = `tasks[${i}]`;
     if (!obj(o)) return `${w} must be an object`;
-    const rule = Object.hasOwn(L.tasks, o.type) ? L.tasks[o.type] : null;
+    const rule = typeof o.type === 'string' && Object.hasOwn(L.tasks, o.type) ? L.tasks[o.type] : null;
     if (!rule) return `${w}.type must be one of ${Object.keys(L.tasks).join(', ')}`;
     const keys = ['type', 'count', 'seconds', ...(rule[1] ? ['meters'] : []), ...(rule[2] ? ['tool'] : [])];
     if ((bad = extra(o, keys, w))) return bad;

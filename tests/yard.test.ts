@@ -77,3 +77,22 @@ test('hostile dummies knock out a player who only stands there', () => {
   for (let i = 0; i < 60 * 60 && !out; i++) g.update(1 / 60, still);
   assert.ok(out);
 });
+test('gore off removes the red that is still in the air and leaves foam only', () => {
+  const g = yard(), red = (): number => { let n = 0; for (let i = 0; i < g.fx.partCount; i++) if (g.fx.parts[i * 9 + 4]! > 0.5 && g.fx.parts[i * 9 + 5]! < 0.2) n++; return n; };
+  g.fx.setGore(2); g.fx.spray(0, 1, 0, 0, 0, 1, 40); g.fx.puff(0, 1, 0, 3, 0.2); g.fx.update(1 / 60); assert.ok(red() > 10);
+  const other = g.fx.partCount - red();
+  g.fx.setGore(0); assert.equal(red(), 0); assert.ok(other >= 3); assert.equal(g.fx.partCount, other, 'smoke stays');
+  for (let i = 0; i < 60; i++) g.fx.update(1 / 60);
+  assert.equal(g.fx.decalCount, 0);
+  g.fx.spray(0, 1, 0, 0, 0, 1, 40); g.fx.update(1 / 60); assert.ok(g.fx.partCount > 0); assert.equal(red(), 0);
+});
+test('clearing the yard also removes a charge in flight', () => {
+  const g = yard(), flying = (): number => g.world.bodies.filter((b) => b.kind === 'charge').length;
+  g.setTool('charge'); g.pitch = 1.35; run(g, 0.4); run(g, 1 / 60, { ...still, fire: true });
+  assert.equal(g.charges.length, 1); assert.equal(flying(), 1);
+  g.clearDummies(); assert.equal(g.charges.length, 0); assert.equal(flying(), 0);
+});
+test('touch hints name something to tap', () => {
+  assert.equal(hint({ type: 'knock', count: 2, tool: 'hammer', seconds: 30 }, true), 'Tap 2, get close, then tap Swing.');
+  for (const id of ['first-shift', 'main-street', 'rush-order', 'last-train']) for (const t of level(id).tasks) assert.doesNotMatch(hint(t, true), /press|^Tool/);
+});

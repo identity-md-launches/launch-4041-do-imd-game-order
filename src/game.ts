@@ -191,7 +191,14 @@ export class Game implements Yard {
     for (let i = 0; i < n; i++) { const s = pick(this.spawns); if (this.addDummy(s[0] + rand(-1, 1), s[1] + rand(-1, 1))) made++; }
     return made;
   }
-  clearDummies(): void { for (const d of [...this.dummies]) this.removeDummy(d); this.fx.clearPaint(); this.charges = []; this.refill = 4; }
+  clearDummies(): void { for (const d of [...this.dummies]) this.removeDummy(d); this.fx.clearPaint(); this.takeCharges(); this.refill = 4; }
+  /** Empty the charge list. A charge in flight is also a body in the world, a stuck one is not. */
+  private takeCharges(): Charge[] {
+    const list = this.charges;
+    this.charges = [];
+    this.world.remove(new Set(list.filter((c) => !c.stuck).map((c) => c.body)));
+    return list;
+  }
 
   // ---- Player ----
   forward(): V3 { const c = Math.cos(this.pitch); return [-Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c]; }
@@ -399,9 +406,7 @@ export class Game implements Yard {
   detonate(): void {
     if (!this.playerUp) return;
     if (!this.charges.length) { this.sfx.play('empty'); this.onNote('Throw a charge first. It is tool 5.'); return; }
-    const list = this.charges, caught = new Set<Dummy>();
-    this.charges = [];
-    this.world.remove(new Set(list.filter((c) => !c.stuck).map((c) => c.body)));
+    const list = this.takeCharges(), caught = new Set<Dummy>();
     for (const c of list) this.explode(c.body.px, c.body.py, c.body.pz, caught);
     this.tasks?.blast(caught.size);
     if (caught.size) this.onHit(true);

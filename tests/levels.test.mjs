@@ -37,7 +37,7 @@ const cases = [
   [(l) => { l.crusher.x = 0; l.crusher.z = 13; }, /at least 5 from start/], [(l) => { l.crates = Array(12).fill({ x: 0, z: 0, size: 1, stack: 3 }); }, /18 or fewer/],
   [(l) => { l.blocks = [{ x: 0, y: 0, z: 14, w: 2, h: 1, d: 2, color: 'red' }]; }, /covers start/], [(l) => { l.tasks = l.tasks.slice(0, 4); }, /5 to 20/],
   [(l) => { l.tasks[1] = { ...l.tasks[0] }; }, /repeats/], [(l) => { l.tasks[0].seconds = 5; }, /seconds/], [(l) => { l.tasks[0].count = 9; }, /count/],
-  [(l) => { l.tasks[0].type = 'constructor'; }, /type must/], [(l) => { l.tasks[1].meters = NaN; }, /meters/], [(l) => { l.tasks[0].tool = 'spoon'; }, /tool/],
+  [(l) => { l.tasks[0].type = 'constructor'; }, /type must/], [(l) => { l.tasks[0].type = ['knock']; }, /tasks\[0\]\.type must/], [(l) => { l.tasks[1].meters = NaN; }, /meters/], [(l) => { l.tasks[0].tool = 'spoon'; }, /tool/],
 ];
 test('each rule rejects a level that breaks it', () => {
   for (const [spoil, message] of cases) { const l = good(); spoil(l); assert.match(checkLevel(l) ?? 'accepted', message); }

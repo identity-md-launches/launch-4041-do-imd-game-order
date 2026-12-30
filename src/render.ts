@@ -1,6 +1,11 @@
-// WebGL2 renderer. The whole yard is drawn with instanced rounded boxes and cylinders, one shadow
+// Three.js renderer. The whole yard is drawn with instanced rounded boxes and cylinders, one shadow
 // map, procedural surface patterns in the fragment shader, instanced decals and one particle batch.
-import { mat4Mul, ortho, perspective, viewMatrix, qEuler, rotate, type Q4, type V3 } from './math.ts';
+import {
+  BufferAttribute, BufferGeometry, DepthTexture, DoubleSide, DynamicDrawUsage, GLSL3, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute,
+  LessEqualCompare, LinearFilter, MathUtils, Matrix3, Matrix4, Mesh, OrthographicCamera, PerspectiveCamera, RawShaderMaterial, RedFormat, Scene, UnsignedIntType, Vector2, Vector3,
+  WebGLRenderer, WebGLRenderTarget, type IUniform, type Texture,
+} from 'three';
+import { qEuler, rotate, type Q4, type V3 } from './math.ts';
 
 /** Surface patterns, drawn by the fragment shader. */
 export const MAT = { plain: 0, concrete: 1, asphalt: 2, brick: 3, windows: 4, wood: 5, hazard: 6, grass: 7, dummy: 8, metal: 9, tiles: 10, glow: 11, face: 12, ring: 13 } as const;
@@ -56,20 +61,18 @@ float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 `;
 
-const BOX_VS = `#version 300 es
-layout(location=0) in vec3 aCorner; layout(location=1) in vec3 aNormal;
-layout(location=2) in vec3 iPos; layout(location=3) in vec4 iRot; layout(location=4) in vec4 iHalf; layout(location=5) in vec3 iColor; layout(location=6) in vec3 iMat;
-uniform mat4 uViewProj; uniform float uTube;
+const BOX_VS = `in vec3 aCorner; in vec3 aNormal;
+in vec3 iPos; in vec4 iRot; in vec4 iHalf; in vec3 iColor; in vec3 iMat;
+uniform mat4 projectionMatrix, viewMatrix; uniform float uTube;
 out vec3 vWorld, vNormal, vLocal, vColor, vLN; flat out vec3 vMat; flat out vec3 vHalf;
 vec3 turn(vec4 q, vec3 v){ return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main(){
   vec3 l = uTube > 0.5 ? aCorner * iHalf.xyz : aCorner * (iHalf.xyz - iHalf.w) + aNormal * iHalf.w;
   vLocal = l; vLN = aNormal; vWorld = iPos + turn(iRot, l); vNormal = turn(iRot, aNormal); vColor = iColor; vMat = iMat; vHalf = iHalf.xyz;
-  gl_Position = uViewProj * vec4(vWorld, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
 
-const BOX_FS = `#version 300 es
-precision highp float;
+const BOX_FS = `precision highp float;
 in vec3 vWorld, vNormal, vLocal, vColor, vLN; flat in vec3 vMat; flat in vec3 vHalf; out vec4 o;
 uniform float uTime;
 ${LIGHT}
@@ -109,28 +112,23 @@ void main(){
   o = vec4(tone(light(a * a, vWorld, n, gloss)), 1.0);
 }`;
 
-const DEPTH_FS = `#version 300 es
-precision mediump float; void main(){}`;
+const DEPTH_FS = `precision mediump float; void main(){}`;
 
-const SKY_VS = `#version 300 es
-out vec2 v; void main(){ v = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(v, 0.99999, 1.0); }`;
-const SKY_FS = `#version 300 es
-precision highp float; in vec2 v; out vec4 o; uniform mat3 uCam; uniform vec2 uTan;
+const SKY_VS = `in vec2 position; out vec2 v; void main(){ v = position; gl_Position = vec4(v, 0.99999, 1.0); }`;
+const SKY_FS = `precision highp float; in vec2 v; out vec4 o; uniform mat3 uCam; uniform vec2 uTan;
 ${LIGHT}
 void main(){ vec3 d = normalize(uCam * vec3(v * uTan, -1.0)); float h = max(d.y, 0.0); vec3 c = mix(uHorizon, uSky, pow(h, 0.55));
   vec2 p = d.xz / (h + 0.18) * 1.6; float cl = smoothstep(0.52, 0.8, noise(p) * 0.6 + noise(p * 2.3) * 0.3 + noise(p * 5.1) * 0.12); c = mix(c, vec3(1.0, 0.98, 0.95), cl * 0.55 * smoothstep(0.02, 0.25, h));
   c += uSunColor * (pow(max(dot(d, uSun), 0.0), 600.0) * 2.0 + pow(max(dot(d, uSun), 0.0), 12.0) * 0.08); o = vec4(tone(c), 1.0); }`;
 
 // Decals: a quad on a surface with a procedural blot, or a scorch mark.
-const DECAL_VS = `#version 300 es
-layout(location=0) in vec2 aQuad; layout(location=1) in vec3 iPos; layout(location=2) in vec3 iNormal; layout(location=3) in vec2 iSize; layout(location=4) in float iSeed; layout(location=5) in vec4 iColor;
-uniform mat4 uViewProj; out vec2 v; out vec3 vWorld; flat out vec3 vN; flat out float vSeed; flat out vec4 vColor;
+const DECAL_VS = `in vec2 aQuad; in vec3 iPos; in vec3 iNormal; in vec2 iSize; in float iSeed; in vec4 iColor;
+uniform mat4 projectionMatrix, viewMatrix; out vec2 v; out vec3 vWorld; flat out vec3 vN; flat out float vSeed; flat out vec4 vColor;
 void main(){ vec3 n = normalize(iNormal), t = normalize(abs(n.y) > 0.9 ? cross(n, vec3(1, 0, 0)) : cross(vec3(0, 1, 0), n)), b = cross(n, t);
   float a = iSeed * 6.283; vec2 r = abs(n.y) > 0.9 ? vec2(aQuad.x * cos(a) - aQuad.y * sin(a), aQuad.x * sin(a) + aQuad.y * cos(a)) : aQuad;
   v = aQuad; vN = n; vSeed = iSeed; vColor = iColor; vWorld = iPos + n * (0.006 + 0.008 * fract(iSeed * 13.7)) + (t * r.x * iSize.x + b * r.y * iSize.y);
-  gl_Position = uViewProj * vec4(vWorld, 1.0); }`;
-const DECAL_FS = `#version 300 es
-precision highp float; in vec2 v; in vec3 vWorld; flat in vec3 vN; flat in float vSeed; flat in vec4 vColor; out vec4 o;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }`;
+const DECAL_FS = `precision highp float; in vec2 v; in vec3 vWorld; flat in vec3 vN; flat in float vSeed; flat in vec4 vColor; out vec4 o;
 ${LIGHT}
 void main(){ float r = length(v), a = atan(v.y, v.x); vec2 s = vec2(vSeed * 71.0, vSeed * 37.0);
   float edge = 0.52 + 0.2 * noise(vec2(cos(a), sin(a)) * 2.2 + s) + 0.2 * noise(vec2(cos(a), sin(a)) * 5.0 + s.yx);
@@ -139,192 +137,166 @@ void main(){ float r = length(v), a = atan(v.y, v.x); vec2 s = vec2(vSeed * 71.0
   if(k < 0.02) discard; float rim = smoothstep(edge - 0.2, edge, r);
   o = vec4(tone(light(vColor.rgb * mix(1.0, 0.7, rim), vWorld, vN, 0.5)), k * min(vColor.a, 0.96)); }`;
 
-const PART_VS = `#version 300 es
-layout(location=0) in vec2 aQuad; layout(location=1) in vec3 iPos; layout(location=2) in float iSize; layout(location=3) in vec4 iColor; layout(location=4) in float iKind;
-uniform mat4 uViewProj; uniform vec3 uRight, uUp; out vec2 v; out vec4 c; flat out float k;
-void main(){ v = aQuad; c = iColor; k = iKind; gl_Position = uViewProj * vec4(iPos + (uRight * aQuad.x + uUp * aQuad.y) * iSize, 1.0); }`;
+const PART_VS = `in vec2 aQuad; in vec3 iPos; in float iSize; in vec4 iColor; in float iKind;
+uniform mat4 projectionMatrix, viewMatrix; out vec2 v; out vec4 c; flat out float k;
+void main(){ v = aQuad; c = iColor; k = iKind; vec4 p = viewMatrix * vec4(iPos, 1.0); p.xy += aQuad * iSize; gl_Position = projectionMatrix * p; }`;
 // Kind 0 is a hard blob, 1 is soft smoke, 2 adds light, 3 is a square shred of foam.
-const PART_FS = `#version 300 es
-precision mediump float; in vec2 v; in vec4 c; flat in float k; out vec4 o;
+const PART_FS = `precision mediump float; in vec2 v; in vec4 c; flat in float k; out vec4 o;
 void main(){ float r = length(v); float a = k < 0.5 ? 1.0 - smoothstep(0.8, 1.0, r) : k > 2.5 ? 1.0 : pow(max(1.0 - r, 0.0), 1.3); if(a < 0.01) discard;
   float l = k < 0.5 || k > 2.5 ? 0.8 + 0.35 * v.y : 1.0; a *= c.a; o = vec4(c.rgb * l * a, k > 1.5 && k < 2.5 ? 0.0 : a); }`;
 
-interface Prog { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> }
-interface Mesh { vao: WebGLVertexArrayObject; inst: WebGLBuffer; count: number; size: number }
+type Uniforms = Record<string, IUniform>;
+type Shape = { v: Float32Array; i: Uint16Array };
+/** Names and sizes of the instance attributes, in the order the batches store them. */
+const BOX_PARTS: [string, number][] = [['iPos', 3], ['iRot', 4], ['iHalf', 4], ['iColor', 3], ['iMat', 3]];
+const DECAL_PARTS: [string, number][] = [['iPos', 3], ['iNormal', 3], ['iSize', 2], ['iSeed', 1], ['iColor', 4]];
+const PART_PARTS: [string, number][] = [['iPos', 3], ['iSize', 1], ['iColor', 4], ['iKind', 1]];
+
+/** One instanced shape. Its instance data is the caller's own array, so nothing is copied on the way to the GPU. */
+class Layer {
+  geometry = new InstancedBufferGeometry();
+  private meshes: Mesh[] = [];
+  private data: InstancedInterleavedBuffer | null = null;
+  private parts: [string, number][]; private stride: number;
+
+  constructor(shape: Shape, corner: [string, number][], parts: [string, number][]) {
+    const step = corner.reduce((n, [, size]) => n + size, 0), count = shape.v.length / step;
+    let at = 0;
+    for (const [name, size] of corner) {
+      const own = new Float32Array(count * size);
+      for (let i = 0; i < count; i++) for (let k = 0; k < size; k++) own[i * size + k] = shape.v[i * step + at + k]!;
+      this.geometry.setAttribute(name, new BufferAttribute(own, size));
+      at += size;
+    }
+    this.geometry.setIndex(new BufferAttribute(shape.i, 1));
+    this.parts = parts; this.stride = parts.reduce((n, [, size]) => n + size, 0);
+    this.fill(new Float32Array(this.stride), 0);
+  }
+  /** Add this layer to a scene. The instances carry world positions, so the mesh itself never moves and is never culled. */
+  into(scene: Scene, material: RawShaderMaterial): this {
+    const m = new Mesh(this.geometry, material);
+    m.frustumCulled = false; m.matrixAutoUpdate = false;
+    this.meshes.push(m); scene.add(m);
+    return this;
+  }
+  fill(data: Float32Array, count: number): void {
+    if (!this.data || this.data.array.length !== data.length) {
+      this.geometry.dispose();
+      this.data = new InstancedInterleavedBuffer(data, this.stride); this.data.setUsage(DynamicDrawUsage);
+      let at = 0;
+      for (const [name, size] of this.parts) { this.geometry.setAttribute(name, new InterleavedBufferAttribute(this.data, size, at)); at += size; }
+    } else {
+      this.data.array = data;
+      this.data.clearUpdateRanges(); this.data.addUpdateRange(0, count * this.stride); this.data.needsUpdate = count > 0;
+    }
+    this.geometry.instanceCount = count;
+    for (const m of this.meshes) m.visible = count > 0;
+  }
+}
+
+const CORNER: [string, number][] = [['aCorner', 3], ['aNormal', 3]];
+const SPAN = 26;
 
 export class Renderer {
-  gl: WebGL2RenderingContext;
-  canvas: HTMLCanvasElement;
   scale = 1;
+  /** Draw calls in the last frame. */
   drawn = 0;
-  private box: Prog; private depth: Prog; private sky: Prog; private decal: Prog; private part: Prog;
-  private round: Mesh; private tube: Mesh; private decalMesh: Mesh; private partMesh: Mesh; private statics: Mesh; private staticCount = 0;
-  private shadow: WebGLFramebuffer; private shadowTex: WebGLTexture; private shadowSize: number;
-  private empty: WebGLVertexArrayObject;
+  private three: WebGLRenderer;
+  private yard = new Scene(); private casters = new Scene(); private hand = new Scene();
+  private camera = new PerspectiveCamera(60, 1, 0.04, 220);
+  private handCamera = new PerspectiveCamera(MathUtils.radToDeg(0.95), 1, 0.02, 10);
+  private sun = new OrthographicCamera(-SPAN, SPAN, SPAN, -SPAN, 1, 120);
+  private shadow: WebGLRenderTarget;
+  private round: Layer; private tube: Layer; private statics: Layer; private decals: Layer; private parts: Layer; private handRound: Layer; private handTube: Layer;
+  private u = {
+    uSun: { value: new Vector3() }, uSunColor: { value: new Vector3() }, uSky: { value: new Vector3() }, uHorizon: { value: new Vector3() }, uAmbient: { value: new Vector3() }, uEye: { value: new Vector3() },
+    uFog: { value: 0 }, uTime: { value: 0 }, uShadow: { value: null as Texture | null }, uLight: { value: new Matrix4() }, uCam: { value: new Matrix3() }, uTan: { value: new Vector2() },
+  };
 
+  /** Throws when the browser has no WebGL 2 or a shader does not compile, so the page can say so before a round starts. */
   constructor(canvas: HTMLCanvasElement, small: boolean) {
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
-    if (!gl) throw new Error('WebGL2 is not available');
-    this.gl = gl; this.canvas = canvas; this.shadowSize = small ? 1024 : 2048;
-    this.box = this.program(BOX_VS, BOX_FS); this.depth = this.program(BOX_VS, DEPTH_FS); this.sky = this.program(SKY_VS, SKY_FS);
-    this.decal = this.program(DECAL_VS, DECAL_FS); this.part = this.program(PART_VS, PART_FS);
-    const layout = [3, 4, 4, 3, 3];
-    this.round = this.mesh(roundedCube(3), layout); this.statics = this.mesh(roundedCube(1), layout); this.tube = this.mesh(cylinder(20), layout);
-    const quad = { v: new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), i: new Uint16Array([0, 1, 2, 0, 2, 3]) };
-    this.decalMesh = this.mesh(quad, [3, 3, 2, 1, 4], 1); this.partMesh = this.mesh(quad, [3, 1, 4, 1], 1);
-    this.empty = gl.createVertexArray()!;
-    this.shadowTex = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, this.shadowSize, this.shadowSize);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
-    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
-    this.shadow = gl.createFramebuffer()!;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowTex, 0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.three = new WebGLRenderer({ canvas, antialias: true, alpha: false, stencil: false, powerPreference: 'high-performance' });
+    this.three.autoClear = false; this.three.sortObjects = false; this.three.info.autoReset = false;
+    this.three.debug.onShaderError = (gl, program, vs, fs) => { throw new Error(`Shader: ${gl.getProgramInfoLog(program)} ${gl.getShaderInfoLog(vs)} ${gl.getShaderInfoLog(fs)}`); };
+
+    const size = small ? 1024 : 2048, depth = new DepthTexture(size, size, UnsignedIntType);
+    depth.compareFunction = LessEqualCompare; depth.minFilter = depth.magFilter = LinearFilter;
+    this.shadow = new WebGLRenderTarget(size, size, { format: RedFormat, depthTexture: depth });
+    this.u.uShadow.value = depth;
+
+    const make = (vertexShader: string, fragmentShader: string, own: Uniforms = {}, more: Partial<RawShaderMaterial> = {}): RawShaderMaterial =>
+      Object.assign(new RawShaderMaterial({ glslVersion: GLSL3, vertexShader, fragmentShader, uniforms: { ...this.u, ...own } }), more);
+    const flat = { uTube: { value: 0 } }, tube = { uTube: { value: 1 } };
+    const box = make(BOX_VS, BOX_FS, flat), pipe = make(BOX_VS, BOX_FS, tube);
+    const bias = { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 };
+    const boxDepth = make(BOX_VS, DEPTH_FS, flat, bias), pipeDepth = make(BOX_VS, DEPTH_FS, tube, bias);
+    const over = { transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true };
+
+    this.statics = new Layer(roundedCube(1), CORNER, BOX_PARTS).into(this.casters, boxDepth).into(this.yard, box);
+    this.round = new Layer(roundedCube(3), CORNER, BOX_PARTS).into(this.casters, boxDepth).into(this.yard, box);
+    this.tube = new Layer(cylinder(20), CORNER, BOX_PARTS).into(this.casters, pipeDepth).into(this.yard, pipe);
+    const air = new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 3, -1, -1, 3]), 2)), make(SKY_VS, SKY_FS, {}, { depthWrite: false }));
+    air.frustumCulled = false; this.yard.add(air);
+    const quad: Shape = { v: new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), i: new Uint16Array([0, 1, 2, 0, 2, 3]) };
+    this.decals = new Layer(quad, [['aQuad', 2]], DECAL_PARTS).into(this.yard, make(DECAL_VS, DECAL_FS, {}, { ...over, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+    this.parts = new Layer(quad, [['aQuad', 2]], PART_PARTS).into(this.yard, make(PART_VS, PART_FS, {}, { ...over, premultipliedAlpha: true }));
+    this.handRound = new Layer(roundedCube(3), CORNER, BOX_PARTS).into(this.hand, box);
+    this.handTube = new Layer(cylinder(20), CORNER, BOX_PARTS).into(this.hand, pipe);
+    this.passes(); // Compiles every shader now instead of in the first frame of play.
   }
 
-  private program(vs: string, fs: string): Prog {
-    const gl = this.gl, p = gl.createProgram()!;
-    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('Shader: ' + gl.getShaderInfoLog(s));
-      gl.attachShader(p, s);
-    }
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('Link: ' + gl.getProgramInfoLog(p));
-    const u: Prog['u'] = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;
-    for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i)!.name; u[name] = gl.getUniformLocation(p, name); }
-    return { p, u };
-  }
-
-  private mesh(m: { v: Float32Array; i: Uint16Array }, inst: number[], attrs = 2): Mesh {
-    const gl = this.gl, vao = gl.createVertexArray()!, size = attrs === 2 ? 3 : 2;
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, m.v, gl.STATIC_DRAW);
-    for (let i = 0; i < attrs; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, size * attrs * 4, i * size * 4); }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.i, gl.STATIC_DRAW);
-    const b = gl.createBuffer()!, stride = inst.reduce((p, q) => p + q, 0) * 4;
-    gl.bindBuffer(gl.ARRAY_BUFFER, b);
-    let off = 0;
-    inst.forEach((n, i) => { const a = attrs + i; gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, n, gl.FLOAT, false, stride, off); gl.vertexAttribDivisor(a, 1); off += n * 4; });
-    gl.bindVertexArray(null);
-    return { vao, inst: b, count: m.i.length, size: 0 };
-  }
-
-  private upload(m: Mesh, data: Float32Array, floats: number): void {
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, m.inst);
-    if (floats > m.size) { m.size = Math.max(floats, data.length); gl.bufferData(gl.ARRAY_BUFFER, m.size * 4, gl.DYNAMIC_DRAW); }
-    if (floats) gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, floats);
-  }
-  private draw(m: Mesh, n: number): void {
-    if (!n) return;
-    this.gl.bindVertexArray(m.vao);
-    this.gl.drawElementsInstanced(this.gl.TRIANGLES, m.count, this.gl.UNSIGNED_SHORT, 0, n);
-    this.drawn++;
-  }
+  /** False while the browser has taken the graphics context away. Three.js restores its own resources when it comes back. */
+  get ready(): boolean { return !this.three.getContext().isContextLost(); }
 
   /** Boxes that never move, uploaded once per map. */
-  setStatics(b: Batch): void { this.staticCount = b.n; this.statics.size = 0; this.upload(this.statics, b.data, b.n * STRIDE); }
+  setStatics(b: Batch): void { this.statics.fill(b.data, b.n); }
 
   resize(width: number, height: number, ratio: number): void {
-    const w = Math.max(1, Math.round(width * ratio * this.scale)), h = Math.max(1, Math.round(height * ratio * this.scale));
-    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
+    const w = Math.max(1, Math.round(width * ratio * this.scale)), h = Math.max(1, Math.round(height * ratio * this.scale)), c = this.three.domElement;
+    if (c.width !== w || c.height !== h) this.three.setSize(w, h, false);
   }
 
   render(f: Frame): void {
-    const gl = this.gl, { camera: cam, look } = f, w = this.canvas.width, h = this.canvas.height;
-    this.drawn = 0;
-    const aspect = w / h, view = viewMatrix(cam.p, cam.q), fov = aspect < 1 ? Math.min(1.75, cam.fov * (1 + (1 - aspect) * 0.45)) : cam.fov;
-    const proj = perspective(fov, aspect, 0.04, 220), vp = mat4Mul(proj, view);
+    const { camera: cam, look } = f, { width, height } = this.three.domElement, aspect = width / height, u = this.u;
+    const fov = aspect < 1 ? Math.min(1.75, cam.fov * (1 + (1 - aspect) * 0.45)) : cam.fov;
+    for (const c of [this.camera, this.handCamera]) { c.position.set(...cam.p); c.quaternion.set(...cam.q); c.aspect = aspect; }
+    this.camera.fov = MathUtils.radToDeg(fov);
+    this.camera.updateProjectionMatrix(); this.handCamera.updateProjectionMatrix(); this.camera.updateMatrixWorld();
+
     // The shadow box follows the camera and snaps to texels so edges do not crawl.
-    const yaw = Math.atan2(look.sun[0], look.sun[2]), pitch = Math.asin(look.sun[1]), lq = qEuler(yaw, -pitch), span = 26, ahead: V3 = [0, 0, 0];
+    const yaw = Math.atan2(look.sun[0], look.sun[2]), pitch = Math.asin(look.sun[1]), lq = qEuler(yaw, -pitch), ahead: V3 = [0, 0, 0];
     rotate(ahead, cam.q[0], cam.q[1], cam.q[2], cam.q[3], 0, 0, -1);
-    const al = Math.hypot(ahead[0], ahead[2]) || 1, focus: V3 = [cam.p[0] + (ahead[0] / al) * span * 0.62, 0, cam.p[2] + (ahead[2] / al) * span * 0.62];
-    const texel = (span * 2) / this.shadowSize, lv: V3 = [0, 0, 0];
+    const al = Math.hypot(ahead[0], ahead[2]) || 1, focus: V3 = [cam.p[0] + (ahead[0] / al) * SPAN * 0.62, 0, cam.p[2] + (ahead[2] / al) * SPAN * 0.62];
+    const texel = (SPAN * 2) / this.shadow.width, lv: V3 = [0, 0, 0];
     rotate(lv, -lq[0], -lq[1], -lq[2], lq[3], focus[0], focus[1], focus[2]);
     lv[0] = Math.round(lv[0] / texel) * texel; lv[1] = Math.round(lv[1] / texel) * texel;
     rotate(lv, lq[0], lq[1], lq[2], lq[3], lv[0], lv[1], lv[2]);
-    const lvp = mat4Mul(ortho(span, span, 1, 120), viewMatrix([lv[0] + look.sun[0] * 60, lv[1] + look.sun[1] * 60, lv[2] + look.sun[2] * 60], lq));
+    this.sun.position.set(lv[0] + look.sun[0] * 60, lv[1] + look.sun[1] * 60, lv[2] + look.sun[2] * 60); this.sun.quaternion.set(...lq); this.sun.updateMatrixWorld();
 
-    this.upload(this.round, f.boxes.data, f.boxes.n * STRIDE);
-    this.upload(this.tube, f.tubes.data, f.tubes.n * STRIDE);
-    gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.depthMask(true);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow);
-    gl.viewport(0, 0, this.shadowSize, this.shadowSize);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
-    gl.useProgram(this.depth.p);
-    gl.uniformMatrix4fv(this.depth.u.uViewProj!, false, lvp);
-    const scene = (p: Prog): void => {
-      gl.uniform1f(p.u.uTube!, 0); this.draw(this.statics, this.staticCount); this.draw(this.round, f.boxes.n);
-      gl.uniform1f(p.u.uTube!, 1); this.draw(this.tube, f.tubes.n);
-    };
-    scene(this.depth);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, w, h);
-    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+    u.uSun.value.set(...look.sun); u.uSunColor.value.set(...look.sunColor); u.uSky.value.set(...look.sky); u.uHorizon.value.set(...look.horizon); u.uAmbient.value.set(...look.ambient);
+    u.uEye.value.set(...cam.p); u.uFog.value = look.fog; u.uTime.value = f.time;
+    u.uLight.value.multiplyMatrices(this.sun.projectionMatrix, this.sun.matrixWorldInverse);
+    u.uCam.value.setFromMatrix4(this.camera.matrixWorld); u.uTan.value.set(Math.tan(fov / 2) * aspect, Math.tan(fov / 2));
 
-    const lit = (p: Prog, m: Float32Array): void => {
-      gl.useProgram(p.p);
-      const u = p.u;
-      if (u.uViewProj) gl.uniformMatrix4fv(u.uViewProj, false, m);
-      if (u.uLight) gl.uniformMatrix4fv(u.uLight, false, lvp);
-      if (u.uShadow) gl.uniform1i(u.uShadow, 0);
-      if (u.uSun) gl.uniform3fv(u.uSun, look.sun);
-      if (u.uSunColor) gl.uniform3fv(u.uSunColor, look.sunColor);
-      if (u.uSky) gl.uniform3fv(u.uSky, look.sky);
-      if (u.uHorizon) gl.uniform3fv(u.uHorizon, look.horizon);
-      if (u.uAmbient) gl.uniform3fv(u.uAmbient, look.ambient);
-      if (u.uEye) gl.uniform3fv(u.uEye, cam.p);
-      if (u.uFog) gl.uniform1f(u.uFog, look.fog);
-      if (u.uTime) gl.uniform1f(u.uTime, f.time);
-    };
-    lit(this.box, vp);
-    scene(this.box);
+    this.round.fill(f.boxes.data, f.boxes.n); this.tube.fill(f.tubes.data, f.tubes.n);
+    this.decals.fill(f.decals, f.decalCount); this.parts.fill(f.parts, f.partCount);
+    this.handRound.fill(f.toolBoxes.data, f.toolBoxes.n); this.handTube.fill(f.toolTubes.data, f.toolTubes.n);
+    this.passes();
+  }
 
-    lit(this.sky, vp);
-    const m3 = new Float32Array([view[0]!, view[4]!, view[8]!, view[1]!, view[5]!, view[9]!, view[2]!, view[6]!, view[10]!]);
-    gl.uniformMatrix3fv(this.sky.u.uCam!, false, m3);
-    gl.uniform2f(this.sky.u.uTan!, Math.tan(fov / 2) * aspect, Math.tan(fov / 2));
-    gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(this.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthFunc(gl.LESS);
-
-    gl.enable(gl.BLEND); gl.depthMask(false); gl.disable(gl.CULL_FACE);
-    if (f.decalCount) {
-      this.upload(this.decalMesh, f.decals, f.decalCount * DECAL);
-      lit(this.decal, vp);
-      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE);
-      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-1, -2);
-      this.draw(this.decalMesh, f.decalCount);
-      gl.disable(gl.POLYGON_OFFSET_FILL);
-    }
-    if (f.partCount) {
-      this.upload(this.partMesh, f.parts, f.partCount * PART);
-      gl.useProgram(this.part.p);
-      gl.uniformMatrix4fv(this.part.u.uViewProj!, false, vp);
-      gl.uniform3f(this.part.u.uRight!, view[0]!, view[4]!, view[8]!); gl.uniform3f(this.part.u.uUp!, view[1]!, view[5]!, view[9]!);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      this.draw(this.partMesh, f.partCount);
-    }
-    gl.disable(gl.BLEND); gl.depthMask(true); gl.enable(gl.CULL_FACE);
+  private passes(): void {
+    const t = this.three;
+    t.info.reset();
+    t.setRenderTarget(this.shadow); t.clear(); t.render(this.casters, this.sun);
+    t.setRenderTarget(null); t.clear(); t.render(this.yard, this.camera);
     // The held tool is drawn last over a cleared depth buffer so walls never cut into it.
-    if (f.toolBoxes.n + f.toolTubes.n) {
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      lit(this.box, mat4Mul(perspective(0.95, aspect, 0.02, 10), view));
-      this.upload(this.round, f.toolBoxes.data, f.toolBoxes.n * STRIDE); this.upload(this.tube, f.toolTubes.data, f.toolTubes.n * STRIDE);
-      gl.uniform1f(this.box.u.uTube!, 0); this.draw(this.round, f.toolBoxes.n);
-      gl.uniform1f(this.box.u.uTube!, 1); this.draw(this.tube, f.toolTubes.n);
-    }
+    t.clearDepth(); t.render(this.hand, this.handCamera);
+    this.drawn = t.info.render.calls;
   }
 }
 
 /** Unit cube whose corners can be rounded per instance: each vertex keeps its corner and its normal apart. */
-function roundedCube(seg: number): { v: Float32Array; i: Uint16Array } {
+function roundedCube(seg: number): Shape {
   const v: number[] = [], idx: number[] = [], line: [number, number][] = [];
   if (seg === 1) line.push([-1, 0], [1, 0]);
   else { for (let k = 0; k < seg; k++) line.push([-1, 1 - k / (seg - 1)]); for (let k = 0; k < seg; k++) line.push([1, k / (seg - 1)]); }
@@ -345,7 +317,7 @@ function roundedCube(seg: number): { v: Float32Array; i: Uint16Array } {
   return { v: new Float32Array(v), i: new Uint16Array(idx) };
 }
 
-function cylinder(n: number): { v: Float32Array; i: Uint16Array } {
+function cylinder(n: number): Shape {
   const v: number[] = [], idx: number[] = [];
   for (let k = 0; k <= n; k++) {
     const a = (k / n) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);

@@ -48,10 +48,13 @@ let view: Screen = 'home';
 let entries: { id: string; name: string; note: string }[] = [];
 let level: Level | null = null;
 let freeMap: MapId = 'arena';
+/** The level file on its way, if any. Leaving the screen it was asked from aborts it. */
+let load: AbortController | null = null;
 let slow = false, open = false, toastLeft = 0, hitLeft = 0, flashLeft = 0, lastTick = 0;
 
 // ---- Round flow ----
 function setView(v: Screen): void {
+  setLoad(null);
   view = v;
   $('home').hidden = v !== 'home'; $('hud').hidden = v === 'home'; $('menu-open').hidden = v !== 'play';
   if (menu.open && v !== 'menu') menu.close();
@@ -62,10 +65,32 @@ function setView(v: Screen): void {
   input.reset();
   if (v === 'play') { input.lock(); canvas.focus({ preventScroll: true }); } else input.unlock();
 }
+function setLoad(next: AbortController | null): void {
+  load?.abort(); load = next;
+  // Not the disabled property: that would drop keyboard focus from the button that was just pressed.
+  for (const [id, label] of [['start', 'Start'], ['next', 'Play next level']] as const) { $(id).setAttribute('aria-disabled', String(next !== null)); put(id, next ? 'Loading level…' : label); }
+}
+/** A round needs a picture. Without one the player goes to the start screen, which says why. */
+function canPlay(): boolean {
+  if (renderer?.ready) return true;
+  if (view !== 'home') goHome();
+  showGraphics();
+  return false;
+}
+function showGraphics(): void {
+  const ok = renderer?.ready ?? false;
+  $<HTMLButtonElement>('start').disabled = $<HTMLButtonElement>('free').disabled = !ok;
+  put('home-error', ok ? '' : renderer ? 'The browser paused 3D graphics. You can play again as soon as they return.' : 'This game needs WebGL 2. Turn on hardware acceleration or try another browser.');
+}
+function openRenderer(): void {
+  try { renderer = new Renderer(canvas, small); renderer.setStatics(game.statics); posed = false; } catch (e) { console.error(e); }
+  showGraphics();
+}
 /** Tell the arcade a round is over. Safe to call twice: only an open round ends. */
 function closeRound(): void { if (open) { open = false; window.PlayToEarn?.end(); } }
 
 function begin(next: Level | null, map: MapId = next?.map ?? freeMap): void {
+  if (!canPlay()) return;
   closeRound();
   sound.unlock();
   level = next; freeMap = map; slow = false;
@@ -109,28 +134,33 @@ function goHome(): void {
   backdrop(); listLevels(); setView('home');
   $('start').focus({ preventScroll: true });
 }
-function backdrop(): void { game.load('arena', null); game.playerUp = false; game.mode = 'brawl'; game.playerBody.px = 0; game.playerBody.pz = 19;
+function backdrop(): void { posed = false; game.load('arena', null); game.playerUp = false; game.mode = 'brawl'; game.playerBody.px = 0; game.playerBody.pz = 19;
   // A few extra dummies around the crusher, so something is always about to happen behind the start screen.
   for (const [x, z] of [[2.6, 1.6], [-2.4, 2.2], [0.4, 3.4], [3.4, -1], [-3.6, -0.6]] as const) game.addDummy(x, z, true);
   renderer?.setStatics(game.statics); }
 
-/** Load one level. A file that is missing or fails the checks is skipped and the next one is tried. */
+/** Load one level. A file that is missing or fails the checks is skipped and the next one is tried. Only one load runs at a time. */
 async function startLevel(id: string): Promise<void> {
+  if (load || !canPlay()) return;
+  const mine = new AbortController();
+  setLoad(mine);
   const at = Math.max(0, entries.findIndex((e) => e.id === id)), skipped: string[] = [];
   put('home-error', '');
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[(at + i) % entries.length]!;
     try {
-      const r = await fetch(`levels/${encodeURIComponent(entry.id)}.json`), data: unknown = r.ok ? await r.json() : null, bad = data === null ? 'missing file' : checkLevel(data);
+      const r = await fetch(`levels/${encodeURIComponent(entry.id)}.json`, { signal: mine.signal }), data: unknown = r.ok ? await r.json() : null, bad = data === null ? 'missing file' : checkLevel(data);
+      if (mine.signal.aborted) return;
       if (!bad && (data as Level).id === entry.id) {
         begin(data as Level);
         if (skipped.length) toast(`Skipped ${skipped.join(', ')}. Playing ${entry.name}`);
         return;
       }
       console.warn(`Skipped level ${entry.id}: ${bad ?? 'id does not match the file name'}`);
-    } catch { console.warn(`Skipped level ${entry.id}: unreadable`); }
+    } catch { if (mine.signal.aborted) return; console.warn(`Skipped level ${entry.id}: unreadable`); }
     skipped.push(entry.name);
   }
+  setLoad(null);
   if (view !== 'home') goHome();
   put('home-error', 'Unable to load a level. Check your connection and try again, or play freely.');
 }
@@ -161,6 +191,7 @@ function listLevels(): void {
 }
 
 // ---- HUD ----
+let posed = false;
 let taskShown = -1, modeShown: Mode = 'passive', fps = 60;
 function toast(text: string, seconds = 2.4): void { put('toast', text); $('toast').classList.add('show'); toastLeft = seconds; }
 function hud(dt: number): void {
@@ -175,8 +206,8 @@ function hud(dt: number): void {
       let mode: Mode = game.mode;
       for (const p of level!.phases) if (n >= p.from) mode = p.mode;
       if (mode !== modeShown || (n === 1 && mode !== 'passive')) { game.mode = modeShown = mode; toast(MODE_NOTE[mode], 3); syncMenu(); }
-      put('task-hint', hint(k, input.touch));
     }
+    put('task-hint', hint(k, input.touch));
     put('task-no', `Task ${Math.min(n, t.total)} of ${t.total}`);
     put('task-text', t.result === 'done' ? 'Task done' : t.result === 'missed' ? 'Task missed' : k.count > 1 ? `${describe(k)} (${t.progress} of ${k.count})` : describe(k));
     const secs = Math.ceil(t.left), low = t.left < 10 && !t.result;
@@ -205,10 +236,11 @@ function syncMenu(): void {
   $<HTMLSelectElement>('map').disabled = $<HTMLSelectElement>('mode').disabled = level !== null; $('locked-note').hidden = level === null;
   put('restart', level ? 'Restart round' : 'Reset yard'); $<HTMLInputElement>('slow').checked = slow;
 }
-function setGore(v: number): void { game.fx.gore = clamp(Math.round(v), 0, 2) as Gore; if (game.fx.gore === 0) game.fx.clearPaint(); $<HTMLInputElement>('gore').value = String(game.fx.gore); put('gore-out', ['Off', 'Low', 'Full'][game.fx.gore]!); store.set('gore', String(game.fx.gore)); }
+function setGore(v: number): void { game.fx.setGore(clamp(Math.round(v), 0, 2) as Gore); if (view === 'menu') draw(game.camera(0)); $<HTMLInputElement>('gore').value = String(game.fx.gore); put('gore-out', ['Off', 'Low', 'Full'][game.fx.gore]!); store.set('gore', String(game.fx.gore)); }
 function setMuted(m: boolean): void { sound.setMuted(m); $('mute').setAttribute('aria-pressed', String(m)); store.set('muted', m ? '1' : '0'); }
 const restart = (): void => begin(level, level?.map ?? freeMap);
-const on = (id: string, fn: () => void): void => $(id).addEventListener('click', () => { sound.unlock(); sound.play('click'); fn(); });
+const resume = (): void => { if (canPlay()) setView('play'); };
+const on = (id: string, fn: () => void): void => $(id).addEventListener('click', () => { if ($(id).getAttribute('aria-disabled') === 'true') return; sound.unlock(); sound.play('click'); fn(); });
 
 function press(p: Press): void {
   if (p === 'mute') { setMuted(!sound.muted); return; }
@@ -237,16 +269,17 @@ function wire(): void {
   };
   on('start', start);
   $('levels').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('start').click(); } });
+  $('level-list').addEventListener('change', () => setLoad(null));
   on('free', () => begin(null, freeMap));
   on('mute', () => setMuted(!sound.muted));
   on('menu-open', () => press('menu'));
-  on('resume', () => setView('play'));
+  on('resume', resume);
   on('restart', restart); on('again', restart);
   on('leave', goHome); on('home-btn', goHome);
   on('next', () => { const i = entries.findIndex((e) => e.id === level?.id), n = entries[(i + 1) % entries.length]!; store.set('level', n.id); void startLevel(n.id); });
-  on('spawn5', () => { const n = game.spawnMany(5); setView('play'); toast(n ? `Spawned ${n}` : 'The yard is full. Clear some dummies first.'); });
-  on('clear', () => { game.clearDummies(); setView('play'); });
-  menu.addEventListener('cancel', (e) => { e.preventDefault(); setView('play'); });
+  on('spawn5', () => { const n = game.spawnMany(5); resume(); toast(n ? `Spawned ${n}` : 'The yard is full. Clear some dummies first.'); });
+  on('clear', () => { game.clearDummies(); resume(); });
+  menu.addEventListener('cancel', (e) => { e.preventDefault(); resume(); });
   end.addEventListener('cancel', (e) => e.preventDefault());
   $('gore').addEventListener('input', () => setGore(Number($<HTMLInputElement>('gore').value)));
   $('slow').addEventListener('change', () => { slow = $<HTMLInputElement>('slow').checked; });
@@ -264,23 +297,29 @@ function wire(): void {
   game.onOut = () => { if (game.tasks) finish(false, 'The dummies knocked you out.'); else { game.health = 100; toast('Knocked out. Health restored'); } };
   document.addEventListener('visibilitychange', () => { if (document.hidden && view === 'play') press('menu'); });
   addEventListener('pagehide', closeRound);
-  const motion = (): void => { game.shakes = !calm.matches; };
+  const motion = (): void => { game.shakes = !calm.matches; posed = false; };
   calm.addEventListener('change', motion); motion();
+  addEventListener('resize', () => { posed = false; });
   setMuted(store.get('muted') === '1'); setGore(Number(store.get('gore') ?? 0));
 }
 
 // ---- Frame loop, capped at 60 per second ----
-let last = 0, orbit = 0.7, heavy = 0;
+const STEP = 1000 / 60;
+/** `due` is time owed to the next draw. What is left over carries on, so any display faster than 60 Hz still averages 60. */
+let last = 0, drawnAt = 0, due = 0, meanGap = STEP, orbit = 0.7, heavy = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   if (__TEST__ && (window as unknown as { hold?: boolean }).hold) return;
-  const gap = now - last;
-  if (gap < 1000 / 60 - 1.6 || !renderer) return;
-  last = now;
+  due += now - last; last = now;
+  if (due < STEP - 0.01 || !renderer) return;
+  due -= STEP;
+  if (due > STEP * 1.5) due %= STEP; // After a hitch, catch up by one frame at most.
+  const gap = now - drawnAt;
+  drawnAt = now;
   const real = Math.min(gap / 1000, 0.1);
   tick(real);
   if (view === 'menu' || view === 'end') return;
-  fps += (1000 / Math.max(gap, 1) - fps) * 0.06;
+  meanGap += (Math.min(gap, 250) - meanGap) * 0.06; fps = 1000 / meanGap;
   // Drop resolution, never physics, when a device cannot keep up.
   if (!__TEST__) { heavy = clamp(heavy + (gap > 22 ? 1 : -1.5), 0, 60); if (heavy >= 60 && renderer.scale > 0.5) { renderer.scale *= 0.84; heavy = 0; } }
 }
@@ -300,8 +339,11 @@ function tick(real: number): void {
     if (view === 'play') hud(real);
     camera = game.camera(real);
   } else if (idle) {
-    for (let i = 0, n = Math.min(3, Math.ceil(real / 0.017)); i < n; i++) game.update(Math.min(real / n, 0.02), null);
+    // With reduced motion the start screen is one still picture, drawn again only when its size or the setting changes.
+    if (calm.matches && posed) return;
+    if (!calm.matches) for (let i = 0, n = Math.min(3, Math.ceil(real / 0.017)); i < n; i++) game.update(Math.min(real / n, 0.02), null);
     if (!calm.matches) orbit += real * 0.045;
+    posed = true;
     const wide = innerWidth >= 760, r = wide ? 9.5 : 8.6, yaw = orbit;
     camera = { p: [Math.sin(yaw) * r, wide ? 3.1 : 3.6, Math.cos(yaw) * r], q: qEuler(yaw + (wide ? 0.26 : 0), wide ? -0.17 : -0.62), fov: 1.05 };
   } else return;
@@ -315,13 +357,12 @@ function draw(camera: Camera): void {
 }
 
 wire();
-try { renderer = new Renderer(canvas, small); } catch (e) {
-  console.error(e);
-  put('home-error', 'This game needs WebGL 2. Turn on hardware acceleration or try another browser.');
-}
 backdrop();
+openRenderer();
 void readIndex();
-canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (view === 'play') press('menu'); });
-canvas.addEventListener('webglcontextrestored', () => { renderer = new Renderer(canvas, small); renderer.setStatics(game.statics); });
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (view === 'play') press('menu'); else if (view === 'home') showGraphics(); });
+canvas.addEventListener('webglcontextrestored', () => { posed = false; if (renderer) showGraphics(); else openRenderer(); });
+// A browser that refused 3D graphics once may allow them after the player changed a setting and came back to this tab.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !renderer) openRenderer(); });
 requestAnimationFrame(frame);
 if (__TEST__) (window as unknown as Record<string, unknown>).flop = { game, input, sound, tick, draw, press, begin, get view() { return view; }, get level() { return level; }, get renderer() { return renderer; } };

@@ -9,8 +9,12 @@ const KEYS: Record<string, Press> = {
 };
 const MOVES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
 
+/** Browsers refuse a capture while the mouse is locked. Touches stay with the element they started on anyway. */
+function capture(el: HTMLElement, e: PointerEvent): void { try { el.setPointerCapture(e.pointerId); } catch { /* locked */ } }
+
 export class Input {
   playing = false;
+  /** True while the player's last press was a touch. A device can have both, so this changes with every press. */
   touch = false;
   fire = false;
   /** Set by every press and cleared once a frame has seen it, so quick taps count on slow devices. */
@@ -24,6 +28,8 @@ export class Input {
   private stick = { id: -1, x: 0, y: 0, cx: 0, cy: 0 };
   private look = { id: -1, x: 0, y: 0 };
   private hadLock = false;
+  /** What the newest pointer event came from. Browsers repeat a tap as mouse events, and those must not count as a mouse. */
+  private pointer = '';
   /** Set when the frame around the game refuses pointer lock. Mouse movement then steers directly. */
   private free = false;
   private edge = 0;
@@ -43,15 +49,18 @@ export class Input {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.reset());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    for (const n of ['pointerdown', 'pointermove', 'pointerup'] as const) addEventListener(n, (e) => { this.pointer = e.pointerType; }, { capture: true, passive: true });
+    addEventListener('pointerdown', (e) => { this.touch = e.pointerType !== 'mouse'; if (this.touch) this.onTouch(); }, { capture: true, passive: true });
+    // Mouse events rather than pointer events for the buttons: a second button pressed while the first is held only shows up here.
     canvas.addEventListener('mousedown', (e) => {
-      if (!this.playing || this.touch) return;
+      if (!this.playing || this.pointer !== 'mouse') return;
       if (!document.pointerLockElement) this.lock();
       if (e.button === 0) this.fire = this.tapped = true;
       if (e.button === 2) this.onPress('fling');
     });
-    addEventListener('mouseup', (e) => { if (e.button === 0 && !this.touch) this.fire = false; });
+    addEventListener('mouseup', (e) => { if (e.button === 0 && this.pointer === 'mouse') this.fire = false; });
     addEventListener('mousemove', (e) => {
-      if (!this.playing || this.touch) return;
+      if (!this.playing || this.pointer !== 'mouse') return;
       const locked = document.pointerLockElement === canvas;
       if (!locked && !this.free) return;
       // The first event after locking can carry the jump from where the cursor was.
@@ -71,12 +80,11 @@ export class Input {
       this.hadLock = has;
       if (has) { this.free = false; this.skip = 2; }
     });
-    addEventListener('touchstart', () => { if (!this.touch) { this.touch = true; this.onTouch(); } }, { passive: true });
 
     stickEl.addEventListener('pointerdown', (e) => {
       const r = stickEl.getBoundingClientRect();
       this.stick = { id: e.pointerId, x: 0, y: 0, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
-      stickEl.setPointerCapture(e.pointerId); drag(e);
+      capture(stickEl, e); drag(e);
     });
     const drag = (e: PointerEvent): void => {
       const s = this.stick;
@@ -89,7 +97,7 @@ export class Input {
     stickEl.addEventListener('pointermove', drag);
     stickEl.addEventListener('pointerup', drop);
     stickEl.addEventListener('pointercancel', drop);
-    canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && this.look.id < 0) { this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); } });
+    canvas.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && this.look.id < 0) { this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }; capture(canvas, e); } });
     canvas.addEventListener('pointermove', (e) => this.dragLook(e));
     for (const n of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(n, (e) => { if (e.pointerId === this.look.id) this.look.id = -1; });
   }
@@ -103,7 +111,7 @@ export class Input {
 
   /** A touch button that acts while held, and also steers the view when the thumb slides. */
   bindFire(el: HTMLElement): void {
-    el.addEventListener('pointerdown', (e) => { e.preventDefault(); this.fire = this.tapped = true; el.setPointerCapture(e.pointerId); if (this.look.id < 0) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); this.fire = this.tapped = true; capture(el, e); if (this.look.id < 0) this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
     el.addEventListener('pointermove', (e) => this.dragLook(e));
     for (const n of ['pointerup', 'pointercancel'] as const) el.addEventListener(n, (e) => { this.fire = false; if (e.pointerId === this.look.id) this.look.id = -1; });
   }

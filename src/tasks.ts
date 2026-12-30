@@ -30,11 +30,15 @@ export function describe(t: Task): string {
     case 'crush': return `Feed ${who} to the crusher`;
   }
 }
-/** How to do it, naming the key or the touch button to use. */
+/** How to do it, naming the key or the touch button to use. On touch the tool number is something to tap. */
 export function hint(t: Task, touch = false): string {
+  const text = howTo(t, touch);
+  return touch ? text.replace(/^Tool (\d)\./, 'Tap $1.') : text;
+}
+function howTo(t: Task, touch: boolean): string {
   const fling = touch ? 'tap Fling' : 'press F', boom = touch ? 'tap Detonate' : 'press G';
   const use: Record<string, string> = {
-    any: 'Any tool counts. Hit hard, legs go first.', hammer: 'Tool 2. Get close and swing.', pistol: 'Tool 3. Aim for the legs or hit twice.',
+    any: 'Any tool counts. Hit hard, legs go first.', hammer: touch ? 'Tap 2, get close, then tap Swing.' : 'Tool 2. Get close and swing.', pistol: 'Tool 3. Aim for the legs or hit twice.',
     shotgun: 'Tool 4. Get close before you fire.', charge: `Tool 5. Throw one, then ${boom}.`, grab: `Tool 1. Hold something, then ${fling}.`,
   };
   switch (t.type) {
