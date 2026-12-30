@@ -1,0 +1,16 @@
+{
+  "name": "flopyard",
+  "version": "1.0.0",
+  "description": "A 3D ragdoll test yard that runs in the browser.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "build": "node --disable-warning=ExperimentalWarning build.mjs",
+    "preview": "node tools/preview.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/levels.test.mjs tests/yard.test.ts",
+    "bot": "node --disable-warning=ExperimentalWarning tests/bot.ts",
+    "typecheck": "npx --yes --package=typescript@5.9.3 tsc --noEmit"
+  }
+}

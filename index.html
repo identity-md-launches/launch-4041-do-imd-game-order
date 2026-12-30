@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flopyard: a ragdoll test yard</title>
+<meta name="description" content="Grab, fling and blast wobbly test dummies to finish tasks before the clock runs out. A 3D ragdoll game that runs in the browser.">
+<meta name="theme-color" content="#131a20">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Flopyard: a ragdoll test yard">
+<meta property="og:description" content="Grab, fling and blast wobbly test dummies to finish tasks before the clock runs out.">
+<meta property="og:image" content="./cover.webp">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="800">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<style>/*css*/</style>
+</head>
+<body>
+<canvas id="view" tabindex="-1" role="img" aria-label="The yard, seen through your eyes"></canvas>
+
+<main id="home" class="home">
+  <div class="panel home-panel">
+    <h1 class="wordmark" aria-label="Flopyard"><span aria-hidden="true"><i>F</i><i>l</i><i>o</i><i>p</i>yard</span></h1>
+    <p class="lead">Grab, fling and blast the test dummies to finish each task before its clock runs out.</p>
+    <div id="start-form">
+      <fieldset id="levels" class="levels">
+        <legend>Level</legend>
+        <p id="levels-state" class="quiet">Loading levels…</p>
+        <div id="level-list" class="level-list"></div>
+      </fieldset>
+      <p id="home-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button id="start" class="button primary" type="button">Start</button>
+        <button id="free" class="button" type="button">Play freely</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="hud" class="hud" hidden>
+  <section id="card" class="chip card" aria-label="Current task">
+    <p class="card-top"><span id="task-no"></span><span id="task-time" class="num"></span></p>
+    <p id="task-text" class="task-text"></p>
+    <p id="task-hint" class="quiet"></p>
+    <div class="bar" aria-hidden="true"><div id="task-bar"></div></div>
+  </section>
+  <dl id="stats" class="chip stats">
+    <div data-round><dt>Tasks done</dt><dd id="s-done" class="num">0</dd></div>
+    <div data-round><dt>Missed</dt><dd id="s-missed" class="num">0</dd></div>
+    <div data-round><dt>Score</dt><dd id="s-score" class="num">0</dd></div>
+    <div class="health"><dt>Health</dt><dd><span class="bar" aria-hidden="true"><span id="s-health"></span></span><span id="s-health-n" class="num">100</span></dd></div>
+    <div><dt>Mood</dt><dd id="s-mood">Calm</dd></div>
+    <div class="tech"><dt>FPS</dt><dd id="s-fps" class="num">60</dd></div>
+    <div class="tech"><dt>Dummies</dt><dd id="s-dummies" class="num">0</dd></div>
+  </dl>
+  <p id="toast" class="toast" role="status"></p>
+  <div class="cross" aria-hidden="true"><i></i><svg id="hit" viewBox="0 0 40 40"><path d="M8 8l8 8M32 8l-8 8M8 32l8-8M32 32l-8-8"/></svg><span id="range" class="num"></span></div>
+  <p id="relock" class="chip relock" hidden>Click to look around</p>
+  <div id="flash" aria-hidden="true"></div>
+  <div id="hotbar" class="hotbar" role="toolbar" aria-label="Tools"></div>
+  <div class="touch">
+    <div id="stick" class="stick" aria-hidden="true"><div id="knob"></div></div>
+    <div class="pads">
+      <button id="t-detonate" type="button" class="pad">Detonate</button>
+      <button id="t-fling" type="button" class="pad">Fling</button>
+      <button id="t-jump" type="button" class="pad">Jump</button>
+      <button id="t-fire" type="button" class="pad fire">Grab</button>
+    </div>
+  </div>
+</div>
+
+<div class="corner">
+  <button id="mute" class="icon" type="button" aria-pressed="false" aria-label="Mute sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+  <button id="menu-open" class="icon" type="button" aria-label="Open menu" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+</div>
+
+<dialog id="menu" class="panel" aria-labelledby="menu-title">
+  <h2 id="menu-title">Paused</h2>
+  <button id="resume" class="button primary" type="button">Resume</button>
+  <div class="actions">
+    <button id="restart" class="button" type="button">Restart round</button>
+    <button id="leave" class="button" type="button">Leave to start screen</button>
+  </div>
+  <details open>
+    <summary>Yard settings</summary>
+    <div class="settings">
+      <div class="field"><label for="gore">Gore <output id="gore-out" for="gore">Off</output></label><input id="gore" type="range" min="0" max="2" step="1" value="0" aria-describedby="gore-note"><p id="gore-note" class="quiet">Off shows foam stuffing. Low and Full add red paint.</p></div>
+      <label class="check"><input id="slow" type="checkbox"> Slow motion (0.25×). Task clocks keep running.</label>
+      <div class="pair">
+        <div class="field"><label for="map">Map</label><select id="map"><option value="arena">Testing arena</option><option value="city">City block</option></select></div>
+        <div class="field"><label for="mode">Dummy mood</label><select id="mode"><option value="passive">Calm</option><option value="brawl">Brawl</option><option value="hostile">Hostile</option></select></div>
+      </div>
+      <p id="locked-note" class="quiet">The level sets the map and the mood. Play freely to change them.</p>
+      <div class="actions">
+        <button id="spawn5" class="button" type="button">Spawn 5</button>
+        <button id="clear" class="button" type="button">Clear dummies</button>
+      </div>
+    </div>
+  </details>
+  <details>
+    <summary>Controls</summary>
+    <dl class="controls" id="controls"></dl>
+  </details>
+</dialog>
+
+<dialog id="end" class="panel" aria-labelledby="end-title">
+  <h2 id="end-title">Round won</h2>
+  <p id="end-why" class="lead"></p>
+  <dl class="totals">
+    <div><dt>Tasks done</dt><dd id="e-done" class="num"></dd></div>
+    <div><dt>Score</dt><dd id="e-score" class="num"></dd></div>
+    <div><dt>Best score</dt><dd id="e-best" class="num"></dd></div>
+  </dl>
+  <button id="again" class="button primary" type="button">Play again</button>
+  <div class="actions">
+    <button id="next" class="button" type="button">Play next level</button>
+    <button id="home-btn" class="button" type="button">Choose a level</button>
+  </div>
+</dialog>
+
+<noscript><p class="panel">Flopyard needs JavaScript to run.</p></noscript>
+<script>/*js*/</script>
+</body>
+</html>

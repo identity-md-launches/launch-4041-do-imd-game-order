@@ -1,0 +1,24 @@
+{
+  "levels": [
+    {
+      "id": "first-shift",
+      "name": "First shift",
+      "note": "Learn the tools in the test arena. The dummies stay calm for a while."
+    },
+    {
+      "id": "main-street",
+      "name": "Main street",
+      "note": "Cars, alleys and rooftops. The dummies here pick fights with each other."
+    },
+    {
+      "id": "rush-order",
+      "name": "Rush order",
+      "note": "A fast crusher, a crowded floor and dummies that fight back."
+    },
+    {
+      "id": "last-train",
+      "name": "Last train",
+      "note": "Dusk in the city with nobody on your side and very little time."
+    }
+  ]
+}

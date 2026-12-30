@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "id": "main-street",
+  "name": "Main street",
+  "about": "Cars, alleys and rooftops. The dummies here pick fights with each other.",
+  "map": "city",
+  "light": "golden",
+  "dummies": 8,
+  "strikes": 3,
+  "phases": [
+    { "from": 1, "mode": "passive" },
+    { "from": 4, "mode": "brawl" },
+    { "from": 14, "mode": "hostile" }
+  ],
+  "start": [0, 16],
+  "spawns": [
+    [0, 0],
+    [-2, -8],
+    [2, 8],
+    [10, 1],
+    [-10, -1],
+    [14, 16],
+    [-5, 6],
+    [5, -6],
+    [18, 2],
+    [-18, 0],
+    [10, 10]
+  ],
+  "ring": { "x": 12, "z": 15, "radius": 2.4 },
+  "pads": [
+    { "x": 5.6, "z": 5.6, "power": 13 },
+    { "x": -16.6, "z": -5.4, "power": 12 }
+  ],
+  "crusher": null,
+  "crates": [
+    { "x": -5.2, "z": 1, "size": 0.8, "stack": 3 },
+    { "x": 8, "z": -4.8, "size": 0.8, "stack": 2 },
+    { "x": 16, "z": 20, "size": 0.7, "stack": 2 }
+  ],
+  "blocks": [],
+  "tasks": [
+    { "type": "knock", "count": 2, "tool": "shotgun", "seconds": 34 },
+    { "type": "longshot", "count": 2, "meters": 12, "seconds": 41 },
+    { "type": "ring", "count": 1, "seconds": 41 },
+    { "type": "knock", "count": 3, "tool": "hammer", "seconds": 34 },
+    { "type": "drop", "count": 1, "meters": 4, "seconds": 41 },
+    { "type": "blast", "count": 2, "seconds": 34 },
+    { "type": "throw", "count": 1, "meters": 8, "seconds": 30 },
+    { "type": "pop", "count": 2, "tool": "pistol", "seconds": 30 },
+    { "type": "bowl", "count": 1, "seconds": 30 },
+    { "type": "pad", "count": 1, "seconds": 38 },
+    { "type": "launch", "count": 1, "meters": 3.5, "seconds": 34 },
+    { "type": "knock", "count": 4, "tool": "any", "seconds": 34 },
+    { "type": "ring", "count": 2, "seconds": 45 },
+    { "type": "pop", "count": 3, "tool": "shotgun", "seconds": 30 },
+    { "type": "longshot", "count": 2, "meters": 16, "seconds": 38 },
+    { "type": "blast", "count": 3, "seconds": 34 },
+    { "type": "throw", "count": 2, "meters": 8, "seconds": 38 },
+    { "type": "knock", "count": 4, "tool": "pistol", "seconds": 30 },
+    { "type": "drop", "count": 2, "meters": 4.5, "seconds": 45 },
+    { "type": "pop", "count": 5, "tool": "any", "seconds": 34 }
+  ]
+}

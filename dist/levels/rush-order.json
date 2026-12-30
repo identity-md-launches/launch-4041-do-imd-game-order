@@ -1,0 +1,68 @@
+{
+  "format": 1,
+  "id": "rush-order",
+  "name": "Rush order",
+  "about": "A fast crusher, a crowded floor and dummies that fight back.",
+  "map": "arena",
+  "light": "golden",
+  "dummies": 9,
+  "strikes": 3,
+  "phases": [
+    { "from": 1, "mode": "brawl" },
+    { "from": 7, "mode": "hostile" },
+    { "from": 12, "mode": "brawl" },
+    { "from": 15, "mode": "hostile" }
+  ],
+  "start": [0, 15],
+  "spawns": [
+    [-12, 8],
+    [12, 8],
+    [-6, 0],
+    [8, -2],
+    [-14, -6],
+    [14, -6],
+    [0, 8],
+    [-8, -17],
+    [2, -17],
+    [8, -17]
+  ],
+  "ring": { "x": 13, "z": 12, "radius": 2 },
+  "pads": [
+    { "x": -7, "z": 10, "power": 13 },
+    { "x": 7, "z": 5, "power": 11 },
+    { "x": -15, "z": -10, "power": 13 }
+  ],
+  "crusher": { "x": -1, "z": -5, "speed": 2.8 },
+  "crates": [
+    { "x": -13, "z": 1, "size": 0.9, "stack": 3 },
+    { "x": 6, "z": 11, "size": 0.8, "stack": 3 },
+    { "x": 11, "z": 0, "size": 0.7, "stack": 2 }
+  ],
+  "blocks": [
+    { "x": -9, "y": 0, "z": 4, "w": 4, "h": 1.2, "d": 2, "color": "blue" },
+    { "x": 9, "y": 0, "z": 8, "w": 2, "h": 1.6, "d": 3, "color": "yellow" },
+    { "x": 0, "y": 0, "z": 2.6, "w": 5, "h": 0.8, "d": 0.6, "color": "white" }
+  ],
+  "tasks": [
+    { "type": "knock", "count": 3, "tool": "hammer", "seconds": 29 },
+    { "type": "crush", "count": 1, "seconds": 29 },
+    { "type": "throw", "count": 1, "meters": 9, "seconds": 25 },
+    { "type": "blast", "count": 3, "seconds": 32 },
+    { "type": "pop", "count": 3, "tool": "shotgun", "seconds": 29 },
+    { "type": "pad", "count": 2, "seconds": 36 },
+    { "type": "knock", "count": 4, "tool": "any", "seconds": 29 },
+    { "type": "drop", "count": 2, "meters": 4, "seconds": 36 },
+    { "type": "bowl", "count": 1, "seconds": 25 },
+    { "type": "longshot", "count": 2, "meters": 14, "seconds": 29 },
+    { "type": "ring", "count": 2, "seconds": 36 },
+    { "type": "pop", "count": 3, "tool": "pistol", "seconds": 25 },
+    { "type": "launch", "count": 2, "meters": 5, "seconds": 32 },
+    { "type": "crush", "count": 3, "seconds": 32 },
+    { "type": "knock", "count": 4, "tool": "shotgun", "seconds": 25 },
+    { "type": "blast", "count": 4, "seconds": 36 },
+    { "type": "throw", "count": 2, "meters": 12, "seconds": 32 },
+    { "type": "pop", "count": 7, "tool": "any", "seconds": 29 },
+    { "type": "bowl", "count": 2, "seconds": 32 },
+    { "type": "knock", "count": 6, "tool": "any", "seconds": 32 }
+  ]
+}

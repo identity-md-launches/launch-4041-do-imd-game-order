@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "id": "first-shift",
+  "name": "First shift",
+  "about": "Learn the tools in the test arena. The dummies stay calm for a while.",
+  "map": "arena",
+  "light": "noon",
+  "dummies": 6,
+  "strikes": 3,
+  "phases": [
+    { "from": 1, "mode": "passive" },
+    { "from": 12, "mode": "brawl" },
+    { "from": 18, "mode": "hostile" }
+  ],
+  "start": [0, 14],
+  "spawns": [
+    [-10, 6],
+    [10, 6],
+    [-6, -4],
+    [6, -6],
+    [-14, -2],
+    [14, 2],
+    [0, 6],
+    [-3, -17],
+    [5, -17]
+  ],
+  "ring": { "x": -11, "z": 9, "radius": 2.4 },
+  "pads": [
+    { "x": 9, "z": 9, "power": 11 },
+    { "x": -15, "z": -9, "power": 12 }
+  ],
+  "crusher": { "x": 0, "z": -4, "speed": 1.6 },
+  "crates": [
+    { "x": 5, "z": 12, "size": 0.8, "stack": 2 },
+    { "x": -5, "z": 12, "size": 0.8, "stack": 2 },
+    { "x": 14, "z": -4, "size": 0.9, "stack": 3 },
+    { "x": -14, "z": 3, "size": 0.7, "stack": 2 }
+  ],
+  "blocks": [],
+  "tasks": [
+    { "type": "knock", "count": 2, "tool": "hammer", "seconds": 60 },
+    { "type": "throw", "count": 1, "meters": 5, "seconds": 60 },
+    { "type": "knock", "count": 2, "tool": "pistol", "seconds": 50 },
+    { "type": "ring", "count": 1, "seconds": 60 },
+    { "type": "pop", "count": 1, "tool": "shotgun", "seconds": 50 },
+    { "type": "blast", "count": 2, "seconds": 51 },
+    { "type": "pad", "count": 1, "seconds": 47 },
+    { "type": "longshot", "count": 1, "meters": 10, "seconds": 38 },
+    { "type": "crush", "count": 1, "seconds": 47 },
+    { "type": "knock", "count": 3, "tool": "any", "seconds": 38 },
+    { "type": "drop", "count": 1, "meters": 4, "seconds": 47 },
+    { "type": "bowl", "count": 1, "seconds": 38 },
+    { "type": "pop", "count": 2, "tool": "any", "seconds": 38 },
+    { "type": "launch", "count": 1, "meters": 3, "seconds": 38 },
+    { "type": "ring", "count": 2, "seconds": 51 },
+    { "type": "throw", "count": 1, "meters": 9, "seconds": 34 },
+    { "type": "blast", "count": 3, "seconds": 42 },
+    { "type": "knock", "count": 4, "tool": "hammer", "seconds": 38 },
+    { "type": "crush", "count": 2, "seconds": 47 },
+    { "type": "pop", "count": 4, "tool": "any", "seconds": 38 }
+  ]
+}
